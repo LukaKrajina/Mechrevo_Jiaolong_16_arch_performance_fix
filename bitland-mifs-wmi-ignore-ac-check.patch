@@ -1,0 +1,51 @@
+--- /tmp/bitland-mifs-wmi.orig.c	2026-08-25 03:13:46.195331671 +0800
++++ bitland-mifs-wmi.c	2026-08-25 03:32:10.468739322 +0800
+@@ -206,7 +206,9 @@
+ 		*profile = PLATFORM_PROFILE_BALANCED;
+ 		break;
+ 	case WMI_PP_PERFORMANCE:
+-		*profile = PLATFORM_PROFILE_BALANCED_PERFORMANCE;
++		/* "均衡性能"档合并到 balanced, 避免暴露 daemon 不认识的
++		 * balanced-performance 值 */
++		*profile = PLATFORM_PROFILE_BALANCED;
+ 		break;
+ 	case WMI_PP_QUIET:
+ 		*profile = PLATFORM_PROFILE_LOW_POWER;
+@@ -220,6 +222,11 @@
+ 	return 0;
+ }
+ 
++static bool ignore_ac_check;
++module_param(ignore_ac_check, bool, 0644);
++MODULE_PARM_DESC(ignore_ac_check,
++		 "Skip AC power type check for performance modes (1 = allow performance on any power source)");
++
+ static int bitland_check_performance_capability(struct bitland_mifs_wmi_data *data)
+ {
+ 	struct bitland_mifs_input input = {
+@@ -229,6 +236,9 @@
+ 	struct bitland_mifs_output output;
+ 	int ret;
+ 
++	if (ignore_ac_check)
++		return 0;
++
+ 	/* Full-speed/performance mode requires DC power (not USB-C) */
+ 	if (!power_supply_is_system_supplied())
+ 		return -EOPNOTSUPP;
+@@ -286,9 +296,14 @@
+ 
+ static int platform_profile_probe(void *drvdata, unsigned long *choices)
+ {
++	/*
++	 * Expose only the 3 standard ACPI platform_profile values.
++	 * power-profiles-daemon does not understand "balanced-performance"
++	 * (it hits g_assert_not_reached() and corrupts its cached state,
++	 * making "performance" silently fail), so drop that bit here.
++	 */
+ 	set_bit(PLATFORM_PROFILE_LOW_POWER, choices);
+ 	set_bit(PLATFORM_PROFILE_BALANCED, choices);
+-	set_bit(PLATFORM_PROFILE_BALANCED_PERFORMANCE, choices);
+ 	set_bit(PLATFORM_PROFILE_PERFORMANCE, choices);
+ 
+ 	return 0;
